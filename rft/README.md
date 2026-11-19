@@ -320,8 +320,10 @@ experiment episodes with it and trained nothing on its verdicts. Cells are preci
 The RL runs on `stratos` found Robometer about 2x too optimistic on LIBERO-10: it passed 46 to 52% of failures, with
 AUROC 0.73 to 0.77. Here, on a different task, method and policy, it passed 58.5% of failures at 0.65 with AUROC
 0.75 over 9,600 episodes. Our videos are already in Robometer's training orientation, so orientation alone does not
-remove the optimism. Ethan's check on branch `regrade-orientation` agrees: on 96 labelled videos Robometer did about
-as well on the upright view as on the mirrored one (AUROC 0.90 for both).
+remove the optimism. Ethan's check agrees: on 96 labelled videos Robometer did about as well on the upright view as
+on the mirrored one (AUROC 0.90 for both). On the same videos the LIBERO fine-tune rejected most of the near-misses
+the general model passed with confidence, and it is itself sensitive to orientation
+([results/orientation_check/](../results/orientation_check/README.md), with frames of three such failures).
 
 ### Limits
 
