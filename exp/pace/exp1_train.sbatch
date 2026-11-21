@@ -15,7 +15,7 @@
 #SBATCH --constraint=cuda13
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=128G
-#SBATCH --time=06:00:00
+#SBATCH --time=03:00:00
 #SBATCH --output=logs/exp1-train-%j.out
 set -euo pipefail
 source "$HOME/scratch/ethan-exp/code/pace/env.sh"

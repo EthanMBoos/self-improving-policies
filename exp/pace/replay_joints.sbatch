@@ -14,7 +14,7 @@ source "$HOME/scratch/ethan-exp/code/pace/env.sh"
 : "${POOL:?}"
 cd /tmp
 for s in 0 1 2 3 4 5 6 7; do
-  PYTHONPATH="$OPENPI/third_party/libero" "$CLIENT_PY" "$CODE/replay_joints.py" --pool "$EXP/$POOL" --shard $s --shards 8 \
+  PYTHONPATH="$OPENPI/third_party/libero" "$CLIENT_PY" "$CODE/tools/replay_joints.py" --pool "$EXP/$POOL" --shard $s --shards 8 \
     2>&1 | grep -E "success=|done|Error|Traceback" &
 done
 wait

@@ -11,7 +11,7 @@
 #SBATCH --constraint=cuda13
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=64G
-#SBATCH --time=06:00:00
+#SBATCH --time=01:00:00
 #SBATCH --output=logs/grade-%j.out
 set -euo pipefail
 source "$HOME/scratch/ethan-exp/code/pace/env.sh"

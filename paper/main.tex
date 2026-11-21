@@ -33,11 +33,15 @@ in-domain labels, and fine-tune the policy on datasets with controlled grader er
 off-the-shelf graders pass a large fraction of failures, nearly all of them near-misses, and that these false positives,
 rather than rejected successes, are what erase the benefit of self-improvement. A real grader's effect on the policy
 matches that of random errors at the same rates, which implies that the quantity to measure and control is the
-grader's precision on the policy's own rollouts, rather than its accuracy. \todo{Final numbers with two seeds; strict-threshold result.}
+grader's precision on the policy's own rollouts, rather than its accuracy. Fine-tuning on true successes improves
+success from 51.6\% to 58.2\%; a general VLM grader, whose kept set is 30\% failures, recovers less than a third of
+this gain, while discarding half of the successes costs under one point. We further show that strict selection raises
+precision but tends to drop entire tasks, which costs as much as the failures it removes, so that a grader useful for
+self-improvement must combine high precision with coverage of every task.
 \end{abstract}
 
 \begin{IEEEkeywords}
-\todo{Learning from experience, reinforcement learning, vision-language models, reward modeling.}
+Learning from experience, imitation learning, vision-language models, reward modeling.
 \end{IEEEkeywords}
 
 \section{Introduction}
@@ -82,8 +86,8 @@ the grader makes, or also on which episodes it gets wrong.
 Our central finding is that false positives, not false negatives, determine whether self-improvement succeeds.
 Fine-tuning on true successes improves the policy, adding failures to the training set erases this improvement, and
 removing a large fraction of the successes costs little. A real VLM grader's effect on the policy is matched by random
-errors at its rates, so its usefulness can be predicted from quantities that are measurable on a small labelled set.
-\todo{One sentence on the strict-threshold result and the share of failures in the kept set.} Together, these results
+errors at its rates, so its usefulness can be predicted from quantities that are measurable on a small labelled set,
+in particular the share of failures in the set it keeps. Together, these results
 suggest that a grader for self-improvement should be selected and thresholded by its precision on the policy's own
 rollouts, rather than by its accuracy.
 
@@ -93,8 +97,12 @@ without anyone collecting new demonstrations. Our results identify what such a l
 cost little, a grader does not need to recognize every success: it can be strict, provided that what it passes is
 clean. In the second part of the paper, we therefore ask how to obtain a grader with high precision cheaply, and test
 three ways of doing so: adapting the grader to the domain, training a small probe on a few hundred labelled rollouts,
-and ranking episodes within each task rather than thresholding scores across tasks. \todo{Result: which fixes reach
-low $\rho$ and recover Clean's gain.} Finally, the share of failures in the kept set falls as the policy's success rate
+and ranking episodes within each task rather than thresholding scores across tasks. Keeping only the highest-scoring
+episodes lowers the share of failures in the kept set from 30\% to as little as 6\%, and a probe trained on 450 labels
+recovers nearly all of the gain of training on true successes with half of the data. However, strict selection tends to
+drop entire tasks, and the policy then degrades on exactly those tasks, so that two selections with few failures
+performed no better than the general grader. A grader for self-improvement must therefore be strict within every task,
+not only on average. Finally, the share of failures in the kept set falls as the policy's success rate
 rises, so a loop that begins above a threshold makes its own grading easier with each round. We discuss what this
 implies for recursive self-improvement.
 
@@ -154,10 +162,25 @@ $1 - \beta$. For a grader that cannot separate near-misses from successes, the t
 threshold discards data without making it cleaner.
 
 \section{Setup}
-\todo{Policy: \pizerofive{} LIBERO checkpoint. Rollouts: LIBERO-90, both cameras, state, actions, object and fixture
-joint positions, goal predicates. Near-miss tagging: an object moved $>$3\,cm, a fixture joint moved, or part of the goal
-holds. Graders: Robometer-4B (general and LIBERO fine-tuned), RoboReward-4B, Qwen yes/no prompts. Thresholds chosen on
-a validation split by episode-name hash, metrics on test.}
+
+\textbf{Policy and rollouts.} We use the \pizerofive{} checkpoint fine-tuned on LIBERO~\cite{pi05,libero}. Each
+rollout records both camera views, the robot state and actions, the positions of objects and fixture joints (drawers,
+doors, knobs), and LIBERO's success check. A failure is tagged as a near-miss if an object moved by more than 3\,cm, a
+fixture joint moved, or part of the goal holds, and as obvious otherwise. We collect two pools. The main pool covers all
+90 LIBERO-90 tasks with 5 initial states each (450 rollouts, 28\% success); 302 of its 324 failures are near-misses.
+The training pool covers the 19 tasks that the policy solves sometimes but not always, with 30 other initial states
+each (570 rollouts, 52\% success); 264 of its 273 failures are near-misses.
+
+\textbf{Graders.} We evaluate Robometer-4B~\cite{robometer}, both general and fine-tuned on LIBERO, RoboReward-4B~\cite{roboreward},
+and Qwen3-VL-4B asked whether the task succeeded, from the last frame, both cameras' last frames, or a 16-frame video.
+Each grader outputs a score per rollout. Thresholds are chosen on a validation split of the main pool, by hash of the
+episode name, and metrics are reported on the remaining 317 test rollouts (97 successes).
+
+\textbf{Fine-tuning and evaluation.} Each dataset is a subset of the training pool. We fine-tune \pizerofive{} with
+LoRA on both transformer backbones for 2000 steps (batch 32, cosine learning rate $5\cdot10^{-5}$), with identical settings
+for every dataset; the main rows are repeated with a second seed. Every fine-tuned policy is evaluated on the same 19
+tasks from 15 held-out initial states (285 rollouts), and compared with the policy fine-tuned on true successes, averaged
+over its two seeds, using a paired bootstrap over (task, initial state).
 
 \section{Experimental Evaluation}
 
@@ -173,22 +196,86 @@ for grading and for evaluating fine-tuned policies. They focus on the following 
 Questions 1--4 diagnose why a general VLM grader fails to support self-improvement. Question 5, addressed in
 Section~\ref{sec:fixes}, tests ways to make it work.
 
+\begin{table}[t]
+\centering
+\caption{Graders on the main pool's test split (317 rollouts). FPR: fraction of failures passed at the threshold
+that keeps 90\% of successes. Probes are tested on seen tasks.}
+\label{tab:graders}
+\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcc}
+\toprule
+Grader & AUROC (95\% CI) & FPR \\
+\midrule
+Robometer, LIBERO-tuned & 0.94 (0.91--0.96) & 0.29 \\
+RoboReward-4B & 0.85 (0.80--0.90) & 0.70 \\
+Robometer-4B, general & 0.84 (0.79--0.88) & 0.79 \\
+Qwen3-VL-4B, both cameras & 0.72 (0.66--0.78) & 0.61 \\
+Qwen3-VL-4B, video & 0.70 (0.64--0.76) & 0.57 \\
+\midrule
+SigLIP probe, 100 labels & 0.87 & -- \\
+SigLIP probe, all labels & 0.91 & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \subsection{How often do graders pass failures?}
-\todo{AUROC with bootstrap CIs; false-positive rate at 90\% recall; near-miss vs.\ obvious failures; overlap of passed
-failures between graders. Table I.}
+Table~\ref{tab:graders} shows that no general grader is safe at high recall. The best general graders reach an AUROC
+of 0.84--0.85, but at the threshold that keeps 90\% of successes they still pass 70--79\% of failures (42\% for the general
+Robometer given the mirrored camera view that the policy sees). Only the Robometer
+model fine-tuned on LIBERO, which was trained on these tasks, passes fewer than a third. The failures that graders pass
+are near-misses: 7 test failures pass every grader, and all seven are cases such as opening the middle drawer instead
+of the top one, or leaving a bowl on the rim of the plate. Graders also pass largely different failures (pairwise
+Jaccard overlap 0.15--0.70), but neither rank-averaging nor majority voting beats the best single grader.
 
 \subsection{How much in-domain data does a grader need?}
-\todo{Linear probes on frozen SigLIP and DINOv2 features vs.\ number of labels; seen vs.\ unseen tasks. Fig.~1.}
+A linear probe on frozen SigLIP features of the first and last frames, trained on 100 labelled rollouts from the same
+tasks, reaches an AUROC of 0.87, above every general grader (Table~\ref{tab:graders}). On tasks the probe has not seen,
+it stalls near 0.75 and the general graders are better. A small amount of in-domain labelling therefore buys a better
+grader for the tasks a robot is practicing, which is the setting of self-improvement.
+
+\begin{table}[t]
+\centering
+\caption{Policy success after fine-tuning on each dataset (285 held-out rollouts). $\rho$: share of failures in the
+dataset. $\Delta$: change relative to Clean, with 95\% paired bootstrap CI. $^\dagger$Mean of two seeds.}
+\label{tab:exp1}
+\small\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lrrrl}
+\toprule
+Dataset & Size & $\rho$ & Success & $\Delta$ (95\% CI) \\
+\midrule
+No fine-tuning & -- & -- & 51.6 & $-6.7$ ($-12.3$, $-1.6$) \\
+Clean$^\dagger$ & 297 & 0 & 58.2 & -- \\
+FP 10 & 324 & 8 & 59.6 & $+1.4$ ($-3.2$, $+5.8$) \\
+FP 30$^\dagger$ & 379 & 22 & 51.9 & $-6.3$ ($-10.5$, $-2.5$) \\
+FP 50 & 433 & 31 & 53.0 & $-5.3$ ($-10.4$, $-0.5$) \\
+FN 10 & 267 & 0 & 61.4 & $+3.2$ ($-1.6$, $+7.9$) \\
+FN 30$^\dagger$ & 208 & 0 & 57.2 & $-1.1$ ($-5.3$, $+3.0$) \\
+FN 50 & 149 & 0 & 57.9 & $-0.4$ ($-4.9$, $+4.2$) \\
+Real grader$^\dagger$ & 315 & 30 & 53.5 & $-4.7$ ($-9.1$, $-0.9$) \\
+Matched random$^\dagger$ & 315 & 30 & 52.8 & $-5.4$ ($-9.8$, $-1.2$) \\
+Strict grader & 128 & 24 & 55.1 & $-3.2$ ($-8.6$, $+1.8$) \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \subsection{Which grader error hurts self-improvement?}
-\todo{Training pool of 19 partially solved tasks (570 rollouts). Datasets: Clean, FP~10/30/50, FN~10/30/50. LoRA
-fine-tuning with identical settings; 285 held-out evaluation episodes per policy; paired bootstrap CIs; two seeds for
-the main rows. Fig.~2: policy success vs.\ false-positive and false-negative rate.}
+To answer Question 3, we construct datasets from the training pool that contain only one kind of error. Clean contains
+the 297 true successes. FP~$k$ adds a random $k$\% of the failures to Clean, and FN~$k$ removes a random $k$\% of the
+successes. Table~\ref{tab:exp1} shows that fine-tuning on Clean raises success by 6.7 points over the base policy.
+Adding 30\% of the failures erases this gain, while removing up to half of the successes costs at most about one point.
+The damage begins between 8\% and 22\% failures in the training set: FP~10 is indistinguishable from Clean. False
+positives, and not false negatives, determine whether self-improvement helps.
 
 \subsection{Is a real grader explained by its error rates?}
-\todo{Real grader vs.\ random errors matched per task to its rates; strict-threshold grader; relate results to
-$\rho$ in Eq.~\eqref{eq:rho}. Contrast with~\cite{egashira2026delay}, where systematic false positives were worse than
-random ones.}
+The real grader is the general Robometer-4B at the threshold that balances its errors on the main pool. On the training
+pool it passes 35\% of failures and rejects 26\% of successes, so that 30\% of its kept set is failures. We compare it
+with Matched, which keeps the same number of successes and failures as the grader on each task, chosen at random. The
+two are indistinguishable on both seeds (Table~\ref{tab:exp1}): the grader's effect is explained by how many failures it
+passes, not by which ones. This contrasts with language-model training, where systematic verifier errors were more
+harmful than random ones~\cite{egashira2026delay}; here, nearly all failures are near-misses, so the grader's choice among
+them makes little difference. A stricter threshold, which passes 10\% of validation failures, lowers $\rho$ only to
+24\% while keeping 128 rollouts instead of 315, as predicted by Eq.~\eqref{eq:rho} for a grader that cannot separate
+near-misses from successes, and its effect on the policy is correspondingly small.
 
 \section{Making Self-Improvement Work}
 \label{sec:fixes}
@@ -196,40 +283,83 @@ random ones.}
 The results above identify what a grader needs in order to support self-improvement. Because rejecting successes is
 nearly free, the grader does not need high recall. Because a real grader's effect is predicted by its error rates, the
 share of failures in the data it keeps, $\rho$, can be estimated from a modest labelled set before any training. A grader
-is therefore useful exactly when it can reach a low $\rho$ at some threshold while still keeping enough episodes on each
-task. The general grader fails this test: on our training pool its kept set is \todo{30\%} failures at the balanced
-threshold and \todo{24\%} at a strict one, because it cannot separate near-misses from successes. In this section we
-test three ways to obtain a grader that passes it, each at a different cost.
+is therefore useful when it can reach a low $\rho$ while still keeping episodes on each task. The general grader fails
+this test: on our training pool its kept set is 30\% failures at the balanced threshold and 24\% at a strict one. In
+this section we test three ways to obtain a grader that passes it, each at a different cost.
 
 \subsection{Candidate fixes}
-\todo{(a) Domain adaptation: Robometer fine-tuned on LIBERO (AUROC 0.94 on the main pool vs.\ 0.84 for the general
-model); an upper bound, since it was trained on LIBERO data. (b) A linear probe on frozen features trained on about 100
-labelled rollouts (Section~V-B); the realistic option, since labelling a hundred of the robot's own attempts is cheap.
-(c) Ranking within each task: keep each task's top-scoring episodes instead of applying one global threshold, since
-grader scores are not calibrated across tasks (the strict global threshold lost \todo{5} of 19 tasks).}
+\textbf{Domain adaptation.} Robometer fine-tuned on LIBERO reaches an AUROC of 0.94 on the main pool. It was trained
+on LIBERO data, so it is an upper bound on what adaptation can buy. \textbf{A linear probe.} Logistic regression on frozen
+DINOv2 features, trained on all 450 labelled rollouts of the main pool or on a random 100. Labelling a hundred of the
+robot's own attempts is cheap, so this is the realistic option. \textbf{Ranking instead of thresholding.} Scores are not
+calibrated across tasks or pools: the thresholds chosen on the main pool keep 74\% of the training pool for the LIBERO
+model. We therefore keep the top-scoring 25\% or 50\% of rollouts, either across the pool or within each task, which
+needs no labels at all.
+
+\begin{table}[t]
+\centering
+\caption{Selections from the training pool (570 rollouts, 297 successes) and the policies fine-tuned on them.
+Tasks: of 19 covered by at least one kept rollout. Probe-$n$: probe trained on $n$ labels; per task: top 25\%
+within each task. $\Delta$ as in Table~\ref{tab:exp1}. $^\dagger$Mean of two seeds.}
+\label{tab:fixes}
+\footnotesize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lrrrrl}
+\toprule
+Selection & Size & Tasks & $\rho$ & Succ. & $\Delta$ (95\% CI) \\
+\midrule
+Probe-450, top 25\% & 142 & 16 & 6 & 57.5 & $-0.7$ ($-5.8$, $+3.9$) \\
+Probe-100, top 25\%$^\dagger$ & 142 & 13 & 9 & 51.1 & $-7.2$ ($-11.9$, $-2.5$) \\
+LIBERO, top 25\%$^\dagger$ & 142 & 13 & 15 & 49.3 & $-8.9$ ($-13.9$, $-4.2$) \\
+General, top 25\% & 142 & 15 & 23 & 56.5 & $-1.8$ ($-7.2$, $+3.5$) \\
+Probe-450, top 50\% & 285 & 19 & 14 & 55.4 & $-2.8$ ($-8.2$, $+2.6$) \\
+Probe-450, per task & 152 & 19 & 21 & 55.1 & $-3.2$ ($-8.4$, $+1.8$) \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \subsection{Predicting usefulness before training}
-\todo{Table: for each grader and selection rule on the training pool, $\rho$, episodes kept, tasks covered. Computed
-offline, no training. Identify which fixes reach $\rho \le$ \todo{10\%}.}
+Table~\ref{tab:fixes} reports $\rho$ for each selection, computed offline before any training. Keeping the top quarter
+reduces $\rho$ for every grader, from 30\% to 23\% for the general model, 15\% for the LIBERO model, and 9\% and 6\% for
+the probes with 100 and 450 labels. Ranking within each task does the opposite: on tasks the policy rarely solves, the
+top quarter contains failures, and $\rho$ rises to 20--37\% across graders. A probe with 100 labels thus reaches a lower
+$\rho$ on the policy's own near-misses than a 4B reward model fine-tuned on the benchmark.
 
 \subsection{Does a high-precision grader recover the gain?}
-\todo{Fine-tune on the selections of the two or three most promising fixes (identical settings, 285 held-out episodes).
-Fig.~3: policy success vs.\ $\rho$ for every run in the paper (Clean, FP sweep, real grader, matched, strict, fixes).
-Claim to test: runs fall on one curve, and fixes with low $\rho$ land near Clean.}
+We fine-tune on six selections (Table~\ref{tab:fixes}). The probe with 450 labels recovers nearly all of the gain of
+Clean with half of its data. However, $\rho$ alone does not predict the result. The selections of the 100-label probe
+and the LIBERO model have few failures, yet perform worse than the general grader, on both seeds. Splitting their
+results by task explains the difference. Both selections keep no rollouts for 6 of the 19 tasks. On the 13 tasks they
+cover, their second seeds match Clean (60.5\% for both, against 61.0\% and 64.6\% for Clean on the same tasks), but on the 6
+tasks they leave out they fall 11--18 points below Clean on both seeds. The strict grader shows the same pattern, matching
+Clean on its 14 covered tasks (65.2\% against 63.1\%) and losing 18 points on the 5 it drops. The 450-label probe dropped
+only 3 tasks, on which the policy rarely succeeds (17\% for Clean), and so had little to lose. Keeping every task, by
+ranking within each task, avoids this loss but admits 21\% failures, and lands where the results of
+Table~\ref{tab:exp1} predict for that $\rho$. No selection outperforms Clean. A grader that supports self-improvement
+must have high precision and must not drop tasks; the selections we tested trade one for the other.
 
 \section{Discussion and Future Work}
+
+We studied what a VLM grader must do for a robot policy to improve from its own rollouts. Fine-tuning \pizerofive{}
+on its own successes in LIBERO improves it, but a general VLM grader passes enough near-miss failures to erase most of
+this improvement, and its effect is the same as that of random errors at its rates. Rejected successes cost little.
+The quantity that decides the outcome is the share of failures in the kept set, which is one minus the grader's
+precision on the policy's own rollouts. Selecting for precision helps only if it keeps every task represented, since
+fine-tuning on a subset of tasks degrades the policy on the rest.
 
 \textbf{Toward recursive self-improvement.} Equation~\eqref{eq:rho} has a consequence beyond a single round. For a
 fixed grader, $\rho$ falls as the policy's success rate $q$ rises, because failures make up a smaller part of what the
 policy produces. A loop whose first round improves the policy therefore makes its own grading easier in the next round,
-while a loop whose first round degrades the policy makes it harder. This suggests that recursive self-improvement with
-a learned grader has a threshold: what matters is whether the first round starts above it, and the fixes in
-Section~\ref{sec:fixes} are ways to start above it. \todo{State the threshold condition explicitly in terms of $\alpha$,
-$\beta$, $q$; we test one round, so this is a prediction.}
+while a loop whose first round degrades the policy makes it harder. Our results place the tolerable share of failures
+between 8\% and 22\%, so a round helps when $\rho(q) = \alpha(1-q)/(\alpha(1-q) + (1-\beta)q)$ stays below this level on
+every task. The coverage result suggests how to meet this condition on hard tasks: rather than lowering the threshold
+to keep some rollouts, the loop should collect more attempts on the tasks where few pass, until the strict grader has
+passed enough of them. We test one round, so this is a prediction.
 
-\todo{Summary; implication for choosing and thresholding graders by precision; limitations (one policy, one benchmark,
-simulation, one round of self-improvement); future work (multi-round loops that test the threshold prediction, graders
-aimed at near-misses, real robots).}
+\textbf{Limitations.} We study one policy on one benchmark in simulation, with a single round of filtered imitation,
+and two seeds for the main comparisons; single runs vary by about four points. The probes are trained on the same
+tasks the policy practices, and the LIBERO-fine-tuned grader was trained on LIBERO. Future work should test multi-round
+loops and the threshold prediction above, graders aimed specifically at near-misses, and real robots, where near-misses
+are likely to be more varied.
 
 \bibliographystyle{IEEEtran}
 \bibliography{refs}

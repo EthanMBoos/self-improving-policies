@@ -1,6 +1,6 @@
 """Contact sheets for checking episodes by eye.
 
-  python sheets.py --pool $EXP/pools/main --out sheets/ [--names file] [--frames 6]
+  python tools/sheets.py --pool $EXP/pools/main --out sheets/ [--names file] [--frames 6]
 
 One PNG per episode: a row of evenly spaced third-person frames and a row of wrist frames, in the true camera view
 (raw[::-1]), with the task and LIBERO's label in the title. Also writes orientation.png: one raw frame, the true

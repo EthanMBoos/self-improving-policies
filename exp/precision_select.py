@@ -1,6 +1,6 @@
-"""Part 2, Phase A: which grader + selection rule keeps a clean training set? Offline, no training.
+"""Part 2: which grader + selection rule keeps a clean training set? Offline, no training.
 
-  python phase_a.py --pool $EXP/pools/exp1_train --calib-pool $EXP/pools/main \
+  python precision_select.py --pool $EXP/pools/exp1_train --calib-pool $EXP/pools/main \
       --scores general=<train scores> libero=<train scores> \
       --calib-scores general=<main scores> libero=<main scores> \
       --features <train features_siglip.npz> --calib-features <main features_siglip.npz> [--out $EXP/exp1/sets]

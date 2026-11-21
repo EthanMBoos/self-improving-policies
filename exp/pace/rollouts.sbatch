@@ -18,7 +18,7 @@
 #SBATCH --constraint=cuda13
 #SBATCH --cpus-per-task=12
 #SBATCH --mem=64G
-#SBATCH --time=04:00:00
+#SBATCH --time=01:30:00
 #SBATCH --output=logs/rollouts-%j.out
 set -euo pipefail
 source "$HOME/scratch/ethan-exp/code/pace/env.sh"
@@ -36,6 +36,15 @@ probe_once() {
   (cd /tmp && PYTHONPATH="$OPENPI/third_party/libero" timeout 60 "$CLIENT_PY" "$CODE/egl_probe.py" 2>&1 \
     | tee -a "$EXP/logs/probe-$SLURM_JOB_ID.log" | grep PROBE || true)
 }
+# Resubmit this job on another node, up to 4 attempts in total.
+resubmit() {
+  if [ "${ATTEMPT:-1}" -lt 4 ]; then
+    bad=$(awk -F'\t' '$6 == "FAIL" {print $3}' "$EXP/node_health.tsv" 2>/dev/null | sort -u | paste -sd, -)
+    new=$(cd "$EXP" && sbatch --parsable -p coe-gpu --exclude="${bad:+$bad,}$SLURMD_NODENAME" \
+          --export=ALL,ATTEMPT=$(( ${ATTEMPT:-1} + 1 )) "$CODE/pace/rollouts.sbatch")
+    echo "RESUBMITTED as job $new (attempt $(( ${ATTEMPT:-1} + 1 )))"
+  fi
+}
 echo "node $SLURMD_NODENAME, earlier checks:"; node_history
 good=""
 for dev in default 0 1 2 3 4 5 6 7 8; do
@@ -51,12 +60,7 @@ if [ -z "$good" ]; then
   # as "bad" (not FAIL, which would blacklist the node) and resubmit this job elsewhere, up to 3 more times.
   node_log render "bad" "no EGL device rendered fast (attempt ${ATTEMPT:-1})"
   echo "BAD_RENDER_NODE $SLURMD_NODENAME"
-  if [ "${ATTEMPT:-1}" -lt 4 ]; then
-    bad=$(awk -F'\t' '$6 == "FAIL" {print $3}' "$EXP/node_health.tsv" 2>/dev/null | sort -u | paste -sd, -)
-    new=$(cd "$EXP" && sbatch --parsable -p coe-gpu --exclude="${bad:+$bad,}$SLURMD_NODENAME" \
-          --export=ALL,ATTEMPT=$(( ${ATTEMPT:-1} + 1 )) "$CODE/pace/rollouts.sbatch")
-    echo "RESUBMITTED as job $new (attempt $(( ${ATTEMPT:-1} + 1 )))"
-  fi
+  resubmit
   exit 3
 fi
 node_log render "ok" "EGL device $good, $rate steps/s"
@@ -115,9 +119,25 @@ done
     scratch_check 2>&1 | sed "s/^/[$(date +%T)] /" || { echo "stopping workers: scratch full"; kill "${pids[@]}" 2>/dev/null; exit; }
   done ) &
 watch=$!
+# Some GPUs pass the render probe but the simulators then hang before their first episode (all workers abort
+# together ~15 min later), or crawl on software rendering (~0.5 steps/s). LIBERO prints a "datasets path" warning
+# each time a worker creates an episode, so if no worker has done so after 10 minutes, stop and resubmit elsewhere.
+( sleep 600
+  grown=0
+  for w in $(seq 0 $((WORKERS - 1))); do
+    f="$EXP/$OUT/worker$w-$SLURM_JOB_ID.log"; grep -q "datasets path" "$f" 2>/dev/null && grown=1
+  done
+  [ $grown = 1 ] || { touch "/tmp/hung-$SLURM_JOB_ID"; kill "${pids[@]}" 2>/dev/null; } ) &
+hang=$!
 fail=0
 for p in "${pids[@]}"; do wait "$p" || fail=1; done
-kill $watch 2>/dev/null || true
+kill $watch $hang 2>/dev/null || true
+if [ -f "/tmp/hung-$SLURM_JOB_ID" ]; then
+  node_log sim "bad" "simulators hung before first episode (attempt ${ATTEMPT:-1})"
+  echo "SIM_HUNG $SLURMD_NODENAME"
+  resubmit
+  exit 6
+fi
 python3 - "$EXP/$OUT/episodes.jsonl" <<'PY'
 import json, sys, collections
 rows = [json.loads(l) for l in open(sys.argv[1])]

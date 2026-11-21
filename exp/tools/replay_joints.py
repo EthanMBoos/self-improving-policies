@@ -3,16 +3,18 @@
 Replays each episode's saved actions from its init state without rendering, records the joints at the first policy
 step and at the end, and checks that the replay reproduces the recorded success. Runs in the LIBERO client env.
 
-  python replay_joints.py --pool $EXP/pools/main [--shard 0 --shards 8]
+  python tools/replay_joints.py --pool $EXP/pools/main [--shard 0 --shards 8]
 """
 import argparse
 import json
 import pathlib
+import sys
 
 import numpy as np
 from libero.libero import benchmark, get_libero_path
 from libero.libero.envs.env_wrapper import ControlEnv
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))  # rollouts.py lives one level up
 from rollouts import DUMMY_ACTION, fixture_joints
 
 WAIT = 10  # rollouts.py num_steps_wait
