@@ -380,6 +380,7 @@ in git.
 | `scripts/loop.py` | any (orchestration only) | Rounds: rollouts, grade, select, pack, fine-tune, exam, `metrics.json`; resumable; `--port` and `--final-practice` for parallel runs |
 | `analysis/plot_curves.py` | openpi env | Exam success per round for one seed's two loops, from `runs/` |
 | `analysis/plot_seeds.py` | any Python with matplotlib | The figure at the top: every loop and seed, 400 attempts per point, from the committed `episodes.csv` files |
+| `analysis/plot_approved_examples.py` | any Python with matplotlib | `results/rft_approved_examples.png` in the root README: a success and a failure Robometer both approved, from two frame sheets under `runs/` (not in git) and the scores in `episodes.csv` |
 | `analysis/first_grasp.py` | `dump`: LIBERO client env; `count`: any | Gripper paths out of `frames.npz`, then first grab per attempt, the tables above, and `episodes.csv` |
 
 ### Setup on sci-ai (once)

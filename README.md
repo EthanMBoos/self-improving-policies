@@ -16,6 +16,55 @@ Findings:
   on frozen image features trained on 450 labels recovers nearly all of the gain with half the data; no selection
   beats training on true successes. A useful grader needs high precision without dropping tasks.
 
+## The self-improvement loop, round by round
+
+The findings above come from grading attempts and fine-tuning once. We also ran the whole loop on one held-out task,
+LIBERO-90 "put the middle black bowl on the plate", starting from `pi05_libero`. In each round the policy makes 300
+attempts, a judge picks the ones to keep, and the policy is fine-tuned on those; this repeats for three rounds. Seven
+loops ran: three seeds with LIBERO's check as the judge (control), three seeds with Robometer-4B at 0.65, and one with
+the LIBERO fine-tune of Robometer. LIBERO's check scored every attempt in every loop, and in the grader-judged loops
+it was never used to pick training data.
+
+![True and judged success per round, every loop and seed](results/rft_curves_all_seeds.png)
+
+*Each point is 400 attempts on layouts the policy never trained on. Solid blue is LIBERO's check with 95% intervals.
+Dashed orange is the grader's verdict on the same attempts (in the control it was logged only).*
+
+| Judge | Seed | True success, start to round 3 | Grader's reading, start to round 3 |
+|---|---|---|---|
+| Simulator | 1 | 42% to 83% | 70% to 84% |
+| Simulator | 2 | 41% to 48% (78% after round 2) | 68% to 72% |
+| Simulator | 3 | 41% to 86% | 67% to 84% |
+| Robometer | 1 | 44% to 33% | 70% to 75% |
+| Robometer | 2 | 38% to 7% | 64% to 76% |
+| Robometer | 3 | 40% to 41% | 72% to 80% |
+| LIBERO fine-tune of Robometer | 1 | 46% to 33% | 71% to 77% |
+
+- **With Robometer as the judge, no seed improved, and Robometer could not see it.** Its own reading of those
+  policies rose in every seed. In seed 2 it says 76% of the final policy's attempts succeed when 7% do.
+- **With the simulator as the judge the loop works, but is not safe.** Two seeds ended at 83% and 86%. The third
+  reached 78% after two rounds and fell back to 48% after the third.
+- **42 to 78% of the attempts Robometer approved were failures.** Counted in frames, which is what the trainer
+  samples, failures were 73 to 93% of each training set: every failure runs the full 400 steps, and a success stops
+  after about 120.
+- **Robometer approves more of the policy's failures as the loop goes on:** 46 to 59% at the start, 66 to 74% after
+  three rounds, in all three seeds. In the control that share did not move. Training on what the grader approves
+  makes the policy's failures look more like successes to that grader.
+- **A better-ranking grader at the same threshold changed nothing.** The LIBERO fine-tune (AUROC 0.90 against 0.77)
+  took the policy from 46% to 33%, the same path as the general model on the same seed.
+- **The task is decided by which of three identical bowls the robot grabs first.** Every Robometer-judged policy that
+  got worse did so by choosing the wrong bowl more often and delivering it cleanly.
+
+![A success and a failure that Robometer both approved](results/rft_approved_examples.png)
+
+*Two attempts by the same policy (Robometer-judged loop, seed 1, after two rounds), eight frames each. Top: the middle
+bowl goes on the plate. Bottom: the back bowl goes on the plate, which is a failure. Robometer approved both and
+scored the failure higher.*
+
+This matches the findings above: what counts is the share of failures in the data the grader keeps, and in a loop
+that share feeds on itself. Per-round tables, the first-grab analysis, limits and rerun steps are in
+[`rft/README.md`](rft/README.md); the per-attempt data is in `results/rft_middle_bowl*/episodes.csv`.
+
 ## Layout
 
 | Path | What |
